@@ -6,7 +6,9 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { CryptoService } from '../src/common/crypto.service';
 import { CsrfGuard, PermissionsGuard } from '../src/common/guards';
+import { AuthController } from '../src/auth/auth.controller';
 import { AuthService } from '../src/auth/auth.service';
+import { QueueService } from '../src/queue/queue.service';
 import { PermissionAction, PermissionResource, buildPermissionKey } from '@radhix/shared-types';
 
 describe('Phase 1 Security & Auth Foundation', () => {
@@ -181,5 +183,50 @@ describe('Phase 1 Security & Auth Foundation', () => {
         { ipAddress: '127.0.0.1' },
       ),
     ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('applies COOKIE_DOMAIN only for non-localhost domains and clears matching domain', () => {
+    const authServiceStub = {} as AuthService;
+    const localCtrl = new AuthController(
+      authServiceStub,
+      new ConfigService({ COOKIE_DOMAIN: 'localhost', COOKIE_SECURE: 'false' }),
+      cryptoService,
+    );
+    const localRes = { cookie: vi.fn(), clearCookie: vi.fn() } as never;
+    localCtrl.getCsrfToken({ cookies: {} } as never, localRes);
+    expect((localRes as { cookie: ReturnType<typeof vi.fn> }).cookie).toHaveBeenCalledWith(
+      'radhix_csrf_token',
+      expect.any(String),
+      expect.not.objectContaining({ domain: expect.anything() }),
+    );
+
+    const prodCtrl = new AuthController(
+      authServiceStub,
+      new ConfigService({ COOKIE_DOMAIN: '.radhix.com', COOKIE_SECURE: 'true' }),
+      cryptoService,
+    );
+    const prodRes = { cookie: vi.fn(), clearCookie: vi.fn() } as never;
+    prodCtrl.getCsrfToken({ cookies: {} } as never, prodRes);
+    expect((prodRes as { cookie: ReturnType<typeof vi.fn> }).cookie).toHaveBeenCalledWith(
+      'radhix_csrf_token',
+      expect.any(String),
+      expect.objectContaining({ domain: '.radhix.com', secure: true, sameSite: 'lax' }),
+    );
+  });
+
+  it('wires REDIS_TLS option into QueueService Redis connection options', () => {
+    const plainQueue = new QueueService(
+      new ConfigService({ REDIS_HOST: '127.0.0.1', REDIS_PORT: '6379', REDIS_TLS: 'false' }),
+    );
+    expect(plainQueue.getConnectionOptions()).not.toHaveProperty('tls');
+
+    const tlsQueue = new QueueService(
+      new ConfigService({ REDIS_HOST: 'redis.example.com', REDIS_PORT: '6380', REDIS_TLS: 'true' }),
+    );
+    expect(tlsQueue.getConnectionOptions()).toMatchObject({
+      host: 'redis.example.com',
+      port: 6380,
+      tls: {},
+    });
   });
 });

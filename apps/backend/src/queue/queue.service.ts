@@ -27,25 +27,18 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    const host = this.configService.get<string>('REDIS_HOST') || '127.0.0.1';
-    const port = Number(this.configService.get<string>('REDIS_PORT') || 6379);
-    const password = this.configService.get<string>('REDIS_PASSWORD') || undefined;
-    const db = Number(this.configService.get<string>('REDIS_DB') || 0);
+    const connection = this.getConnectionOptions();
 
     this.redisClient = new Redis({
-      host,
-      port,
-      password,
-      db,
+      ...connection,
       lazyConnect: true,
-      maxRetriesPerRequest: null,
       enableOfflineQueue: false,
       retryStrategy: (times) => Math.min(times * 2000, 30000),
     });
 
     this.redisClient.on('ready', () => {
       this.redisConnected = true;
-      this.logger.log(`Redis connected (${host}:${port})`);
+      this.logger.log(`Redis connected (${connection.host}:${connection.port})`);
     });
 
     this.redisClient.on('error', (err) => {
@@ -65,7 +58,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     } catch (err) {
       this.redisConnected = false;
       this.logger.warn(
-        `Redis not reachable at ${host}:${port} (${err instanceof Error ? err.message : 'connection failed'}). Queue health will report DISCONNECTED until Redis is running.`,
+        `Redis not reachable at ${connection.host}:${connection.port} (${err instanceof Error ? err.message : 'connection failed'}). Queue health will report DISCONNECTED until Redis is running.`,
       );
     }
   }
@@ -92,12 +85,14 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   getConnectionOptions() {
+    const tlsEnabled = this.configService.get<string>('REDIS_TLS') === 'true';
     return {
       host: this.configService.get<string>('REDIS_HOST') || '127.0.0.1',
       port: Number(this.configService.get<string>('REDIS_PORT') || 6379),
       password: this.configService.get<string>('REDIS_PASSWORD') || undefined,
       db: Number(this.configService.get<string>('REDIS_DB') || 0),
       maxRetriesPerRequest: null as null,
+      ...(tlsEnabled ? { tls: {} } : {}),
     };
   }
 

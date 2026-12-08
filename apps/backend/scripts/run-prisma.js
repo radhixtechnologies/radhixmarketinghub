@@ -1,4 +1,5 @@
 const { spawnSync } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 const dotenv = require('dotenv');
 
@@ -7,11 +8,46 @@ const localEnv = path.resolve(__dirname, '../.env');
 dotenv.config({ path: rootEnv });
 dotenv.config({ path: localEnv });
 
-const args = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+const ifNeeded = rawArgs.includes('--if-needed');
+const args = rawArgs.filter((arg) => arg !== '--if-needed');
+
+function isGeneratedClientUpToDate() {
+  const sourceSchemaPath = path.resolve(__dirname, '../prisma/schema.prisma');
+  if (!fs.existsSync(sourceSchemaPath)) {
+    return false;
+  }
+  const sourceMtimeMs = fs.statSync(sourceSchemaPath).mtimeMs;
+  const candidateDirs = [
+    path.resolve(__dirname, '../node_modules/.prisma/client'),
+    path.resolve(__dirname, '../../../node_modules/.prisma/client'),
+  ];
+  return candidateDirs.some((clientDir) => {
+    const indexPath = path.join(clientDir, 'index.d.ts');
+    const defaultPath = path.join(clientDir, 'default.d.ts');
+    if (!fs.existsSync(indexPath) || !fs.existsSync(defaultPath)) {
+      return false;
+    }
+    const indexStat = fs.statSync(indexPath);
+    return indexStat.size > 1000 && indexStat.mtimeMs >= sourceMtimeMs;
+  });
+}
+
+if (args[0] === 'generate' && ifNeeded && isGeneratedClientUpToDate()) {
+  console.log('[run-prisma] Prisma Client is up to date.');
+  process.exit(0);
+}
+
 const prismaBin = require.resolve('prisma/build/index.js');
+const env = { ...process.env, CHECKPOINT_DISABLE: '1', PRISMA_HIDE_UPDATE_MESSAGE: '1' };
+if (args[0] === 'generate' && !env.DATABASE_URL) {
+  // prisma generate only reads schema.prisma and does not connect to PostgreSQL
+  env.DATABASE_URL = 'postgresql://placeholder:placeholder@localhost:5432/placeholder?schema=public';
+}
+
 const result = spawnSync(process.execPath, [prismaBin, ...args], {
   stdio: 'inherit',
-  env: process.env,
+  env,
 });
 
 process.exit(result.status ?? 1);

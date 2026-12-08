@@ -53,9 +53,8 @@ export class AuthController {
     const existing = req.cookies?.[CSRF_COOKIE_NAME] as string | undefined;
     const csrfToken = existing || this.cryptoService.randomToken(24);
     res.cookie(CSRF_COOKIE_NAME, csrfToken, {
+      ...this.getCookieBaseOptions(),
       httpOnly: false,
-      sameSite: 'lax',
-      secure: this.isSecureCookie(),
       path: '/',
     });
     return { csrfToken };
@@ -216,35 +215,49 @@ export class AuthController {
     accessTtlMinutes: number,
     refreshTtlDays: number,
   ): void {
-    const secure = this.isSecureCookie();
+    const base = this.getCookieBaseOptions();
     res.cookie(ACCESS_COOKIE_NAME, accessToken, {
+      ...base,
       httpOnly: true,
-      sameSite: 'lax',
-      secure,
       path: '/',
       maxAge: accessTtlMinutes * 60 * 1000,
     });
     res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
+      ...base,
       httpOnly: true,
-      sameSite: 'lax',
-      secure,
       path: '/api/v1/auth',
       maxAge: refreshTtlDays * 24 * 60 * 60 * 1000,
     });
     res.cookie(CSRF_COOKIE_NAME, csrfToken, {
+      ...base,
       httpOnly: false,
-      sameSite: 'lax',
-      secure,
       path: '/',
       maxAge: refreshTtlDays * 24 * 60 * 60 * 1000,
     });
   }
 
   private clearAuthCookies(res: Response): void {
-    const secure = this.isSecureCookie();
-    res.clearCookie(ACCESS_COOKIE_NAME, { path: '/', sameSite: 'lax', secure });
-    res.clearCookie(REFRESH_COOKIE_NAME, { path: '/api/v1/auth', sameSite: 'lax', secure });
-    res.clearCookie(CSRF_COOKIE_NAME, { path: '/', sameSite: 'lax', secure });
+    const base = this.getCookieBaseOptions();
+    res.clearCookie(ACCESS_COOKIE_NAME, { ...base, path: '/' });
+    res.clearCookie(REFRESH_COOKIE_NAME, { ...base, path: '/api/v1/auth' });
+    res.clearCookie(CSRF_COOKIE_NAME, { ...base, path: '/' });
+  }
+
+  private getCookieBaseOptions(): {
+    sameSite: 'lax';
+    secure: boolean;
+    domain?: string;
+  } {
+    const rawDomain = this.configService.get<string>('COOKIE_DOMAIN')?.trim();
+    const domain =
+      rawDomain && rawDomain !== 'localhost' && rawDomain !== '127.0.0.1'
+        ? rawDomain
+        : undefined;
+    return {
+      sameSite: 'lax',
+      secure: this.isSecureCookie(),
+      ...(domain ? { domain } : {}),
+    };
   }
 
   private isSecureCookie(): boolean {

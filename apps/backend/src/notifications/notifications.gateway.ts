@@ -12,7 +12,9 @@ import { ACCESS_COOKIE_NAME } from '../common/guards';
 
 @WebSocketGateway({
   cors: {
-    origin: process.env.APP_URL || 'http://localhost:5173',
+    origin: (process.env.APP_URL || 'http://localhost:5173')
+      .split(',')
+      .map((origin) => origin.trim()),
     credentials: true,
   },
 })
