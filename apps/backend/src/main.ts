@@ -4,8 +4,10 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import type { Request, Response } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { startBullMqWorkers } from './worker-runtime';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -28,8 +30,26 @@ async function bootstrap() {
     allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
   });
 
+  app.getHttpAdapter()
+    .getInstance()
+    .get('/', (_req: Request, res: Response) => {
+      res.status(200).json({
+        status: 'ok',
+        service: 'radhix-marketing-hub-api',
+        health: '/api/v1/health',
+      });
+    });
+
   app.setGlobalPrefix('api/v1');
   app.enableShutdownHooks();
+
+  if (configService.get<string>('EMBED_WORKER_IN_API') === 'true') {
+    const stopWorkers = await startBullMqWorkers(app);
+    app.getHttpServer().once('close', () => {
+      void stopWorkers();
+    });
+    logger.log('Embedded BullMQ worker runtime enabled inside API process.');
+  }
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Radhix Marketing Hub API')
