@@ -1,0 +1,17 @@
+[Unit]
+Description=Radhix Marketing Hub REST API & Socket.IO Service
+After=network.target postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=radhix
+WorkingDirectory=/opt/radhix-marketing-hub/apps/backend
+EnvironmentFile=/opt/radhix-marketing-hub/.env
+ExecStart=/usr/bin/node /opt/radhix-marketing-hub/apps/backend/dist/main.js
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

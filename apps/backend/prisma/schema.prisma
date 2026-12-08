@@ -1,0 +1,1056 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum ChannelType {
+  WHATSAPP
+  EMAIL
+}
+
+enum ConsentStatus {
+  OPTED_IN
+  OPTED_OUT
+  UNKNOWN
+}
+
+enum SuppressionReason {
+  UNSUBSCRIBED
+  HARD_BOUNCE
+  COMPLAINT
+  OPT_OUT
+  MANUAL
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL_SENT
+  FOLLOW_UP
+  CONVERTED
+  LOST
+}
+
+enum CampaignStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SCHEDULED
+  PROCESSING
+  PAUSED
+  COMPLETED
+  CANCELLED
+  FAILED
+}
+
+enum RecipientStatus {
+  PENDING
+  QUEUED
+  SUBMITTED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  BOUNCED
+  COMPLAINED
+  UNSUBSCRIBED
+  REPLIED
+  SKIPPED
+}
+
+enum ApprovalDecision {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum WebhookProvider {
+  META_WHATSAPP
+  AWS_SES_SNS
+}
+
+enum WebhookProcessingStatus {
+  RECEIVED
+  QUEUED
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+enum OutboxStatus {
+  PENDING
+  DISPATCHED
+  FAILED
+}
+
+enum QueueJobStatus {
+  WAITING
+  ACTIVE
+  COMPLETED
+  FAILED
+  DELAYED
+  DEAD_LETTER
+}
+
+enum ImportStatus {
+  UPLOADED
+  VALIDATED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum AutomationTrigger {
+  NEW_CONTACT
+  CONTACT_TAG_ADDED
+  LEAD_STATUS_CHANGED
+  CAMPAIGN_REPLY_RECEIVED
+  FOLLOW_UP_DATE_REACHED
+}
+
+enum NotificationType {
+  CAMPAIGN_APPROVAL_REQUIRED
+  CAMPAIGN_APPROVED
+  CAMPAIGN_REJECTED
+  CAMPAIGN_COMPLETED
+  CAMPAIGN_FAILED
+  NEW_WHATSAPP_REPLY
+  NEW_LEAD_ENQUIRY
+  API_DISCONNECTED
+  SES_QUOTA_WARNING
+  WEBHOOK_FAILURE
+  QUEUE_FAILURE
+  IMPORT_COMPLETED
+}
+
+// ============================================================================
+// 1-3. USERS, ROLES, PERMISSIONS & AUTHENTICATION
+// ============================================================================
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  name        String
+  description String?
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  users       User[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  resource    String
+  action      String
+  key         String           @unique
+  description String?
+  createdAt   DateTime         @default(now())
+  roles       RolePermission[]
+
+  @@unique([resource, action])
+  @@index([resource])
+}
+
+model RolePermission {
+  id           String     @id @default(uuid()) @db.Uuid
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  createdAt    DateTime   @default(now())
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+model User {
+  id                      String                   @id @default(uuid()) @db.Uuid
+  email                   String                   @unique
+  passwordHash            String
+  firstName               String
+  lastName                String
+  phone                   String?
+  jobTitle                String?
+  avatarUrl               String?
+  roleId                  String                   @db.Uuid
+  isActive                Boolean                  @default(true)
+  failedLoginAttempts     Int                      @default(0)
+  lockedUntil             DateTime?
+  twoFactorEnabled        Boolean                  @default(false)
+  twoFactorSecretEnc      String?
+  lastLoginAt             DateTime?
+  passwordChangedAt       DateTime?
+  deletedAt               DateTime?
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+  role                    Role                     @relation(fields: [roleId], references: [id])
+  sessions                UserSession[]
+  loginHistories          LoginHistory[]
+  passwordResetTokens     PasswordResetToken[]
+  assignedContacts        Contact[]                @relation("ContactAssignee")
+  contactActivities       ContactActivity[]
+  assignedTasks           FollowUpTask[]           @relation("TaskAssignee")
+  createdTasks            FollowUpTask[]           @relation("TaskCreator")
+  assignedConversations   WhatsAppConversation[]
+  sentWhatsAppMessages    WhatsAppMessage[]
+  createdCampaigns        Campaign[]               @relation("CampaignCreator")
+  approvedCampaigns       Campaign[]               @relation("CampaignApprover")
+  campaignApprovals       CampaignApproval[]       @relation("ApprovalReviewer")
+  requestedApprovals      CampaignApproval[]       @relation("ApprovalRequester")
+  automationRules         AutomationRule[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  auditLogs               AuditLog[]
+  mediaFiles              MediaFile[]
+  importJobs              ContactImportJob[]
+
+  @@index([roleId])
+  @@index([isActive])
+  @@index([deletedAt])
+}
+
+model UserSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  refreshTokenHash String    @unique
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  lastUsedAt       DateTime  @default(now())
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model LoginHistory {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String?  @db.Uuid
+  email         String
+  success       Boolean
+  failureReason String?
+  ipAddress     String?
+  userAgent     String?
+  createdAt     DateTime @default(now())
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([email, createdAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ============================================================================
+// 4-11. CONTACT CRM, TAGS, SEGMENTS, CONSENT, SUPPRESSION & FOLLOW-UPS
+// ============================================================================
+
+model Contact {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  firstName             String
+  lastName              String?
+  companyName           String?
+  phone                 String?
+  normalizedPhone       String?
+  email                 String?
+  normalizedEmail       String?
+  website               String?
+  city                  String?
+  state                 String?
+  country               String?                @default("India")
+  leadSource            String?
+  interestedService     String?
+  leadStatus            LeadStatus             @default(NEW)
+  assignedToId          String?                @db.Uuid
+  notes                 String?
+  utmSource             String?
+  utmMedium             String?
+  utmCampaign           String?
+  attributedCampaignId  String?                @db.Uuid
+  deletedAt             DateTime?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  assignedTo            User?                  @relation("ContactAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  attributedCampaign    Campaign?              @relation("AttributedContacts", fields: [attributedCampaignId], references: [id], onDelete: SetNull)
+  customFields          ContactCustomField[]
+  tags                  ContactTag[]
+  consents              ContactConsent[]
+  suppressionEntries    SuppressionEntry[]
+  activities            ContactActivity[]
+  followUpTasks         FollowUpTask[]
+  whatsAppConversations WhatsAppConversation[]
+  campaignRecipients    CampaignRecipient[]
+
+  @@index([phone])
+  @@index([normalizedPhone])
+  @@index([email])
+  @@index([normalizedEmail])
+  @@index([leadStatus])
+  @@index([assignedToId])
+  @@index([deletedAt])
+  @@index([createdAt])
+}
+
+model ContactCustomField {
+  id        String   @id @default(uuid()) @db.Uuid
+  contactId String   @db.Uuid
+  fieldKey  String
+  fieldName String
+  fieldType String   @default("text")
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  contact   Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([contactId, fieldKey])
+  @@index([fieldKey])
+}
+
+model Tag {
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String       @unique
+  slug        String       @unique
+  color       String       @default("#4f46e5")
+  description String?
+  isSystem    Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  contacts    ContactTag[]
+}
+
+model ContactTag {
+  id        String   @id @default(uuid()) @db.Uuid
+  contactId String   @db.Uuid
+  tagId     String   @db.Uuid
+  createdAt DateTime @default(now())
+  contact   Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  tag       Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([contactId, tagId])
+  @@index([tagId])
+  @@index([contactId])
+}
+
+model Segment {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  description String?
+  filters     Json
+  isDynamic   Boolean  @default(true)
+  cachedCount Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model ContactConsent {
+  id          String        @id @default(uuid()) @db.Uuid
+  contactId   String        @db.Uuid
+  channel     ChannelType
+  status      ConsentStatus @default(UNKNOWN)
+  source      String?
+  evidence    String?
+  consentedAt DateTime?
+  revokedAt   DateTime?
+  updatedById String?       @db.Uuid
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  contact     Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([contactId, channel])
+  @@index([channel, status])
+}
+
+model SuppressionEntry {
+  id           String            @id @default(uuid()) @db.Uuid
+  channel      ChannelType
+  identifier   String
+  contactId    String?           @db.Uuid
+  reason       SuppressionReason
+  source       String
+  notes        String?
+  metadata     Json?
+  isActive     Boolean           @default(true)
+  suppressedAt DateTime          @default(now())
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  contact      Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@unique([channel, identifier])
+  @@index([contactId])
+  @@index([isActive, channel])
+}
+
+model ContactActivity {
+  id          String   @id @default(uuid()) @db.Uuid
+  contactId   String   @db.Uuid
+  actorUserId String?  @db.Uuid
+  type        String
+  title       String
+  description String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  contact     Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  actor       User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([contactId, createdAt])
+}
+
+model FollowUpTask {
+  id           String       @id @default(uuid()) @db.Uuid
+  contactId    String       @db.Uuid
+  assignedToId String?      @db.Uuid
+  createdById  String?      @db.Uuid
+  title        String
+  description  String?
+  dueAt        DateTime
+  status       TaskStatus   @default(OPEN)
+  priority     TaskPriority @default(MEDIUM)
+  completedAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  contact      Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  assignedTo   User?        @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdBy    User?        @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([assignedToId, status, dueAt])
+  @@index([contactId])
+}
+
+model ContactImportJob {
+  id             String       @id @default(uuid()) @db.Uuid
+  uploadedById   String       @db.Uuid
+  fileName       String
+  fileSize       Int
+  mimeType       String
+  status         ImportStatus @default(UPLOADED)
+  columnMapping  Json?
+  totalRows      Int          @default(0)
+  validRows      Int          @default(0)
+  invalidRows    Int          @default(0)
+  duplicateRows  Int          @default(0)
+  importedRows   Int          @default(0)
+  skippedRows    Int          @default(0)
+  reportSummary  Json?
+  errorReport    Json?
+  rawRowsPreview Json?
+  completedAt    DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  uploadedBy     User         @relation(fields: [uploadedById], references: [id])
+
+  @@index([uploadedById, createdAt])
+  @@index([status])
+}
+
+// ============================================================================
+// 12-15. WHATSAPP CLOUD API ACCOUNTS, TEMPLATES, CONVERSATIONS & MESSAGES
+// ============================================================================
+
+model WhatsAppAccount {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  name                 String
+  metaAppId            String?
+  metaAppSecretEnc     String?
+  wabaId               String
+  phoneNumberId        String                 @unique
+  displayPhoneNumber   String?
+  verifiedName         String?
+  accessTokenEnc       String
+  graphApiVersion      String                 @default("v21.0")
+  webhookVerifyToken   String?
+  webhookStatus        String                 @default("NOT_CONFIGURED")
+  connectionStatus     String                 @default("NOT_CONFIGURED")
+  qualityRating        String?
+  messagingLimitTier   String?
+  lastTestedAt         DateTime?
+  lastError            String?
+  isActive             Boolean                @default(true)
+  isDefault            Boolean                @default(false)
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  templates            WhatsAppTemplate[]
+  conversations        WhatsAppConversation[]
+  campaigns            Campaign[]
+}
+
+model WhatsAppTemplate {
+  id                String          @id @default(uuid()) @db.Uuid
+  accountId         String          @db.Uuid
+  metaTemplateId    String?
+  name              String
+  language          String          @default("en")
+  category          String
+  status            String          @default("PENDING")
+  qualityScore      String?
+  headerType        String?
+  headerContent     String?
+  bodyText          String
+  footerText        String?
+  buttons           Json?
+  components        Json?
+  variablesCount    Int             @default(0)
+  lastSyncedAt      DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  account           WhatsAppAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  campaigns         Campaign[]
+
+  @@unique([accountId, name, language])
+  @@index([status, category])
+}
+
+model WhatsAppConversation {
+  id               String            @id @default(uuid()) @db.Uuid
+  accountId        String            @db.Uuid
+  contactId        String            @db.Uuid
+  assignedToId     String?           @db.Uuid
+  customerPhone    String
+  status           String            @default("OPEN")
+  unreadCount      Int               @default(0)
+  lastMessageAt    DateTime?
+  lastInboundAt    DateTime?
+  lastMessageText  String?
+  internalNotes    String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  account          WhatsAppAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  contact          Contact           @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  assignedTo       User?             @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages         WhatsAppMessage[]
+
+  @@unique([accountId, contactId])
+  @@index([assignedToId, lastMessageAt])
+  @@index([customerPhone])
+}
+
+model WhatsAppMessage {
+  id                String               @id @default(uuid()) @db.Uuid
+  conversationId    String               @db.Uuid
+  campaignId        String?              @db.Uuid
+  senderUserId      String?              @db.Uuid
+  direction         MessageDirection
+  messageType       String               @default("text")
+  providerMessageId String?              @unique
+  templateName      String?
+  body              String?
+  mediaUrl          String?
+  mediaMimeType     String?
+  metadata          Json?
+  status            RecipientStatus      @default(QUEUED)
+  errorCode         String?
+  errorMessage      String?
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  readAt            DateTime?
+  failedAt          DateTime?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  conversation      WhatsAppConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderUser        User?                @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
+  events            MessageEvent[]
+
+  @@index([conversationId, createdAt])
+  @@index([providerMessageId])
+  @@index([campaignId])
+}
+
+// ============================================================================
+// 16-17. AMAZON SES EMAIL ACCOUNTS & TEMPLATES
+// ============================================================================
+
+model EmailAccount {
+  id                    String     @id @default(uuid()) @db.Uuid
+  name                  String
+  awsRegion             String     @default("ap-south-1")
+  awsAccessKeyIdEnc     String
+  awsSecretAccessKeyEnc String
+  senderEmail           String
+  senderName            String     @default("Radhix Technologies")
+  replyToEmail          String?
+  configurationSet      String?
+  snsTopicArn           String?
+  connectionStatus      String     @default("NOT_CONFIGURED")
+  productionAccess      Boolean    @default(false)
+  domainVerified        Boolean    @default(false)
+  identityVerified      Boolean    @default(false)
+  max24HourSend         Float?
+  sentLast24Hours       Float?
+  maxSendRate           Float?
+  lastTestedAt          DateTime?
+  lastError             String?
+  isActive              Boolean    @default(true)
+  isDefault             Boolean    @default(false)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+  campaigns             Campaign[]
+}
+
+model EmailTemplate {
+  id          String     @id @default(uuid()) @db.Uuid
+  name        String     @unique
+  category    String     @default("MARKETING")
+  subject     String
+  previewText String?
+  builderJson Json?
+  htmlContent String
+  textContent String?
+  isSystem    Boolean    @default(false)
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  campaigns   Campaign[]
+}
+
+// ============================================================================
+// 18-24. UNIFIED CAMPAIGNS, AUDIENCE, RECIPIENTS, APPROVALS, EVENTS & SCHEDULES
+// ============================================================================
+
+model Campaign {
+  id                      String              @id @default(uuid()) @db.Uuid
+  name                    String
+  description             String?
+  objective               String?
+  channel                 ChannelType
+  status                  CampaignStatus      @default(DRAFT)
+  whatsappAccountId       String?             @db.Uuid
+  whatsappTemplateId      String?             @db.Uuid
+  emailAccountId          String?             @db.Uuid
+  emailTemplateId         String?             @db.Uuid
+  subject                 String?
+  previewText             String?
+  senderName              String?
+  senderEmail             String?
+  htmlContent             String?
+  textContent             String?
+  templateVariables       Json?
+  approvedContentSnapshot Json?
+  trackOpens              Boolean             @default(true)
+  trackClicks             Boolean             @default(true)
+  utmSource               String?
+  utmMedium               String?
+  utmCampaign             String?
+  dailyLimit              Int?
+  sendingRatePerSec       Int?
+  estimatedCostInr        Decimal             @default(0) @db.Decimal(12, 2)
+  totalAudienceCount      Int                 @default(0)
+  eligibleCount           Int                 @default(0)
+  excludedCount           Int                 @default(0)
+  createdById             String              @db.Uuid
+  approvedById            String?             @db.Uuid
+  approvedAt              DateTime?
+  startedAt               DateTime?
+  completedAt             DateTime?
+  cancelledAt             DateTime?
+  deletedAt               DateTime?
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+  whatsappAccount         WhatsAppAccount?    @relation(fields: [whatsappAccountId], references: [id], onDelete: SetNull)
+  whatsappTemplate        WhatsAppTemplate?   @relation(fields: [whatsappTemplateId], references: [id], onDelete: SetNull)
+  emailAccount            EmailAccount?       @relation(fields: [emailAccountId], references: [id], onDelete: SetNull)
+  emailTemplate           EmailTemplate?      @relation(fields: [emailTemplateId], references: [id], onDelete: SetNull)
+  createdBy               User                @relation("CampaignCreator", fields: [createdById], references: [id])
+  approvedBy              User?               @relation("CampaignApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  audiences               CampaignAudience[]
+  recipients              CampaignRecipient[]
+  approvals               CampaignApproval[]
+  schedules               ScheduledCampaign[]
+  costs                   CampaignCost[]
+  attributedContacts      Contact[]           @relation("AttributedContacts")
+
+  @@index([status])
+  @@index([channel])
+  @@index([createdAt])
+  @@index([createdById])
+  @@index([deletedAt])
+}
+
+model CampaignAudience {
+  id         String   @id @default(uuid()) @db.Uuid
+  campaignId String   @db.Uuid
+  segmentId  String?  @db.Uuid
+  tagIds     Json?
+  filters    Json?
+  summary    Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId])
+}
+
+model CampaignRecipient {
+  id                 String          @id @default(uuid()) @db.Uuid
+  campaignId         String          @db.Uuid
+  contactId          String          @db.Uuid
+  channel            ChannelType
+  destination        String
+  status             RecipientStatus @default(PENDING)
+  idempotencyKey     String          @unique
+  providerMessageId  String?
+  renderedPayload    Json?
+  errorCode          String?
+  errorMessage       String?
+  isPermanentFailure Boolean         @default(false)
+  attemptCount       Int             @default(0)
+  queuedAt           DateTime?
+  submittedAt        DateTime?
+  sentAt             DateTime?
+  deliveredAt        DateTime?
+  readAt             DateTime?
+  failedAt           DateTime?
+  bouncedAt          DateTime?
+  complainedAt       DateTime?
+  repliedAt          DateTime?
+  unsubscribedAt     DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  campaign           Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contact            Contact         @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  messageEvents      MessageEvent[]
+  emailEvents        EmailEvent[]
+
+  @@unique([campaignId, contactId])
+  @@index([status])
+  @@index([campaignId, status])
+  @@index([providerMessageId])
+}
+
+model CampaignApproval {
+  id            String           @id @default(uuid()) @db.Uuid
+  campaignId    String           @db.Uuid
+  requestedById String           @db.Uuid
+  reviewedById  String?          @db.Uuid
+  decision      ApprovalDecision @default(PENDING)
+  requestNotes  String?
+  reviewNotes   String?
+  requestedAt   DateTime         @default(now())
+  reviewedAt    DateTime?
+  campaign      Campaign         @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  requestedBy   User             @relation("ApprovalRequester", fields: [requestedById], references: [id])
+  reviewedBy    User?            @relation("ApprovalReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, decision])
+  @@index([decision, requestedAt])
+}
+
+model MessageEvent {
+  id                  String             @id @default(uuid()) @db.Uuid
+  campaignRecipientId String?            @db.Uuid
+  whatsAppMessageId   String?            @db.Uuid
+  providerMessageId   String?
+  eventType           String
+  status              String?
+  errorCode           String?
+  errorMessage        String?
+  payload             Json?
+  eventTimestamp      DateTime
+  createdAt           DateTime           @default(now())
+  campaignRecipient   CampaignRecipient? @relation(fields: [campaignRecipientId], references: [id], onDelete: SetNull)
+  whatsAppMessage     WhatsAppMessage?   @relation(fields: [whatsAppMessageId], references: [id], onDelete: SetNull)
+
+  @@index([providerMessageId])
+  @@index([campaignRecipientId])
+  @@index([eventTimestamp])
+}
+
+model EmailEvent {
+  id                  String             @id @default(uuid()) @db.Uuid
+  campaignRecipientId String?            @db.Uuid
+  providerMessageId   String?
+  sesMessageId        String?
+  eventType           String
+  bounceType          String?
+  bounceSubType       String?
+  complaintType       String?
+  linkUrl             String?
+  userAgent           String?
+  ipAddress           String?
+  payload             Json?
+  eventTimestamp      DateTime
+  createdAt           DateTime           @default(now())
+  campaignRecipient   CampaignRecipient? @relation(fields: [campaignRecipientId], references: [id], onDelete: SetNull)
+
+  @@index([providerMessageId])
+  @@index([sesMessageId])
+  @@index([campaignRecipientId])
+  @@index([eventType, eventTimestamp])
+}
+
+model ScheduledCampaign {
+  id           String    @id @default(uuid()) @db.Uuid
+  campaignId   String    @db.Uuid
+  scheduledFor DateTime
+  timezone     String    @default("Asia/Kolkata")
+  bullJobId    String?   @unique
+  status       String    @default("SCHEDULED")
+  executedAt   DateTime?
+  cancelledAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  campaign     Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([status, scheduledFor])
+  @@index([campaignId])
+}
+
+// ============================================================================
+// 25-26. AUTOMATION ENGINE
+// ============================================================================
+
+model AutomationRule {
+  id          String                @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  trigger     AutomationTrigger
+  conditions  Json
+  actions     Json
+  isEnabled   Boolean               @default(true)
+  createdById String                @db.Uuid
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  createdBy   User                  @relation(fields: [createdById], references: [id])
+  executions  AutomationExecution[]
+
+  @@index([trigger, isEnabled])
+}
+
+model AutomationExecution {
+  id             String         @id @default(uuid()) @db.Uuid
+  ruleId         String         @db.Uuid
+  contactId      String?        @db.Uuid
+  dedupeKey      String         @unique
+  triggerPayload Json?
+  status         String         @default("SUCCESS")
+  actionResults  Json?
+  errorMessage   String?
+  executedAt     DateTime       @default(now())
+  rule           AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@index([ruleId, executedAt])
+  @@index([contactId])
+}
+
+// ============================================================================
+// 27-34. MEDIA, WEBHOOKS, QUEUE, NOTIFICATIONS, AUDIT, COSTS, SETTINGS, OUTBOX
+// ============================================================================
+
+model MediaFile {
+  id           String   @id @default(uuid()) @db.Uuid
+  uploadedById String   @db.Uuid
+  originalName String
+  storagePath  String
+  publicUrl    String
+  mimeType     String
+  sizeBytes    Int
+  channel      String?
+  createdAt    DateTime @default(now())
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id])
+
+  @@index([uploadedById, createdAt])
+}
+
+model WebhookEvent {
+  id              String                  @id @default(uuid()) @db.Uuid
+  provider        WebhookProvider
+  externalEventId String
+  eventType       String
+  signatureValid  Boolean                 @default(false)
+  payload         Json
+  status          WebhookProcessingStatus @default(RECEIVED)
+  errorMessage    String?
+  receivedAt      DateTime                @default(now())
+  processedAt     DateTime?
+
+  @@unique([provider, externalEventId])
+  @@index([status, receivedAt])
+  @@index([eventType])
+}
+
+model QueueExecution {
+  id           String         @id @default(uuid()) @db.Uuid
+  queueName    String
+  jobId        String
+  jobName      String
+  status       QueueJobStatus
+  attemptsMade Int            @default(0)
+  payload      Json?
+  errorMessage String?
+  durationMs   Int?
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([queueName, status, createdAt])
+  @@index([jobId])
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType
+  title     String
+  message   String
+  linkUrl   String?
+  metadata  Json?
+  isRead    Boolean          @default(false)
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model NotificationPreference {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType
+  inApp     Boolean          @default(true)
+  email     Boolean          @default(false)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @db.Uuid
+  action     String
+  resource   String
+  resourceId String?
+  summary    String
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([resource, resourceId])
+  @@index([createdAt])
+}
+
+model CampaignCost {
+  id          String      @id @default(uuid()) @db.Uuid
+  campaignId  String      @db.Uuid
+  channel     ChannelType
+  category    String      @default("MESSAGING")
+  description String?
+  unitCount   Int         @default(0)
+  unitCostInr Decimal     @default(0) @db.Decimal(10, 4)
+  totalInr    Decimal     @default(0) @db.Decimal(12, 2)
+  currency    String      @default("INR")
+  incurredAt  DateTime    @default(now())
+  createdAt   DateTime    @default(now())
+  campaign    Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, incurredAt])
+  @@index([channel, incurredAt])
+}
+
+model IntegrationSetting {
+  id        String   @id @default(uuid()) @db.Uuid
+  key       String   @unique
+  provider  String
+  valueEnc  String?
+  metadata  Json?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([provider])
+}
+
+model OutboxEvent {
+  id            String       @id @default(uuid()) @db.Uuid
+  aggregateType String
+  aggregateId   String
+  eventType     String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  lastError     String?
+  nextAttemptAt DateTime     @default(now())
+  dispatchedAt  DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([aggregateType, aggregateId])
+}
+
+model SystemSetting {
+  id                       String   @id @default(uuid()) @db.Uuid
+  key                      String   @unique @default("GLOBAL")
+  companyName              String   @default("Radhix Technologies")
+  applicationName          String   @default("Radhix Marketing Hub")
+  tagline                  String   @default("The Next Technology Frontier")
+  timezone                 String   @default("Asia/Kolkata")
+  currency                 String   @default("INR")
+  defaultSenderName        String   @default("Radhix Technologies")
+  defaultSenderEmail       String?
+  campaignApprovalRequired Boolean  @default(true)
+  monthlyCombinedTarget    Int      @default(20000)
+  whatsappMonthlyTarget    Int      @default(10000)
+  emailMonthlyTarget       Int      @default(10000)
+  monthlyBudgetInr         Decimal  @default(25000) @db.Decimal(12, 2)
+  whatsappDailyLimit       Int      @default(1000)
+  emailDailyLimit          Int      @default(2000)
+  warningThresholdPercent  Int      @default(80)
+  enableLiveDispatch       Boolean  @default(false)
+  sessionTimeoutMinutes    Int      @default(15)
+  refreshSessionDays       Int      @default(7)
+  requireTwoFactorAdmins   Boolean  @default(false)
+  maxFailedLoginAttempts   Int      @default(5)
+  lockoutDurationMinutes   Int      @default(15)
+  webhookRetentionDays     Int      @default(90)
+  auditRetentionDays       Int      @default(365)
+  autoBackupEnabled        Boolean  @default(true)
+  backupFrequencyCron      String   @default("0 2 * * *")
+  backupRetentionCount     Int      @default(14)
+  backupStoragePath        String   @default("/var/backups/radhix-marketing-hub")
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+}

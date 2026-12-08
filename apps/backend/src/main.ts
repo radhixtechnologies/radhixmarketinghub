@@ -1,0 +1,53 @@
+import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { NestFactory } from '@nestjs/core';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import { AppModule } from './app.module';
+
+async function bootstrap() {
+  const logger = new Logger('Bootstrap');
+  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const configService = app.get(ConfigService);
+
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
+  app.use(cookieParser());
+
+  const appUrl = configService.get<string>('APP_URL') || 'http://localhost:5173';
+  app.enableCors({
+    origin: appUrl.split(',').map((origin) => origin.trim()),
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
+  });
+
+  app.setGlobalPrefix('api/v1');
+  app.enableShutdownHooks();
+
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('Radhix Marketing Hub API')
+    .setDescription(
+      'Internal Marketing Automation Platform API for Radhix Technologies (Pvt Ltd) — The Next Technology Frontier',
+    )
+    .setVersion('1.0.0')
+    .addCookieAuth('radhix_access_token')
+    .addBearerAuth()
+    .build();
+  const document = SwaggerModule.createDocument(app, swaggerConfig);
+  SwaggerModule.setup('api/docs', app, document);
+
+  const port = Number(configService.get<string>('PORT') || 4000);
+  await app.listen(port);
+  logger.log(`Radhix Marketing Hub API listening on http://localhost:${port}/api/v1`);
+  logger.log(`Swagger API documentation at http://localhost:${port}/api/docs`);
+}
+
+bootstrap().catch((err) => {
+  console.error('Failed to start Radhix Marketing Hub API:', err);
+  process.exit(1);
+});

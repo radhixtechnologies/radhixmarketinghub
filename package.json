@@ -1,0 +1,29 @@
+{
+  "name": "radhix-marketing-hub",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Radhix Marketing Hub - Internal Marketing Automation Platform for Radhix Technologies (Pvt Ltd)",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c blue,green \"npm run dev --workspace=@radhix/backend\" \"npm run dev --workspace=@radhix/frontend\"",
+    "dev:backend": "npm run dev --workspace=@radhix/backend",
+    "dev:worker": "npm run dev:worker --workspace=@radhix/backend",
+    "dev:frontend": "npm run dev --workspace=@radhix/frontend",
+    "build": "npm run build --workspace=@radhix/shared-types && npm run build --workspace=@radhix/validation && npm run build --workspace=@radhix/backend && npm run build --workspace=@radhix/frontend",
+    "test": "npm run test --workspace=@radhix/backend && npm run test --workspace=@radhix/frontend",
+    "lint": "npm run lint --workspace=@radhix/backend && npm run lint --workspace=@radhix/frontend",
+    "prisma:generate": "npm run prisma:generate --workspace=@radhix/backend",
+    "prisma:migrate": "npm run prisma:migrate --workspace=@radhix/backend",
+    "prisma:seed": "npm run prisma:seed --workspace=@radhix/backend"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
