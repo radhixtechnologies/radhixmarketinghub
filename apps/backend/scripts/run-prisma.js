@@ -17,7 +17,7 @@ function isGeneratedClientUpToDate() {
   if (!fs.existsSync(sourceSchemaPath)) {
     return false;
   }
-  const sourceMtimeMs = fs.statSync(sourceSchemaPath).mtimeMs;
+  const sourceNormalized = fs.readFileSync(sourceSchemaPath, 'utf8').replace(/\s+/g, '');
   const candidateDirs = [
     path.resolve(__dirname, '../node_modules/.prisma/client'),
     path.resolve(__dirname, '../../../node_modules/.prisma/client'),
@@ -25,11 +25,20 @@ function isGeneratedClientUpToDate() {
   return candidateDirs.some((clientDir) => {
     const indexPath = path.join(clientDir, 'index.d.ts');
     const defaultPath = path.join(clientDir, 'default.d.ts');
-    if (!fs.existsSync(indexPath) || !fs.existsSync(defaultPath)) {
+    const generatedSchemaPath = path.join(clientDir, 'schema.prisma');
+    if (!fs.existsSync(indexPath) || !fs.existsSync(defaultPath) || !fs.existsSync(generatedSchemaPath)) {
       return false;
     }
-    const indexStat = fs.statSync(indexPath);
-    return indexStat.size > 1000 && indexStat.mtimeMs >= sourceMtimeMs;
+    const indexContent = fs.readFileSync(indexPath, 'utf8');
+    if (
+      !indexContent.includes('InputJsonValue') ||
+      !indexContent.includes('ChannelType') ||
+      !indexContent.includes('WhatsAppAccount')
+    ) {
+      return false;
+    }
+    const generatedNormalized = fs.readFileSync(generatedSchemaPath, 'utf8').replace(/\s+/g, '');
+    return generatedNormalized === sourceNormalized;
   });
 }
 
