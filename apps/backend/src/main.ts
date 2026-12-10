@@ -21,6 +21,8 @@ async function bootstrap() {
     }),
   );
   app.use(cookieParser());
+  // Amazon SNS delivers HTTP/HTTPS webhook payloads with Content-Type: text/plain; charset=UTF-8.
+  app.useBodyParser('text', { type: 'text/plain' });
 
   const appUrl = configService.get<string>('APP_URL') || 'http://localhost:5173';
   app.enableCors({

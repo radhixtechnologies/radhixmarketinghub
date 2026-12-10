@@ -448,10 +448,19 @@ export class WebhooksService {
   }
 
   async ingestSesSnsWebhook(rawPayload: Record<string, unknown> | string) {
-    const body =
-      typeof rawPayload === 'string'
-        ? (JSON.parse(rawPayload) as Record<string, unknown>)
-        : rawPayload;
+    let body: Record<string, unknown>;
+    if (typeof rawPayload === 'string') {
+      if (!rawPayload.trim()) {
+        throw new BadRequestException('Empty SNS payload');
+      }
+      try {
+        body = JSON.parse(rawPayload) as Record<string, unknown>;
+      } catch {
+        throw new BadRequestException('Invalid JSON inside SNS text payload');
+      }
+    } else {
+      body = rawPayload || {};
+    }
 
     const snsType = String(body.Type || '');
     if (snsType === 'SubscriptionConfirmation' && typeof body.SubscribeURL === 'string') {

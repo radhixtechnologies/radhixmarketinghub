@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import axios from 'axios';
 import { ChannelType, RecipientStatus, SuppressionReason } from '@prisma/client';
 import { CryptoService } from '../src/common/crypto.service';
 import { READY_MADE_EMAIL_TEMPLATES } from '../src/email/default-email-templates';
@@ -148,5 +150,46 @@ describe('Phase 4 Amazon SES, Email Rendering & Bounce/Complaint Suppression', (
         reason: SuppressionReason.COMPLAINT,
       }),
     );
+  });
+
+  it('parses text/plain SNS SubscriptionConfirmation strings and confirms amazonaws URLs', async () => {
+    const getSpy = vi.spyOn(axios, 'get').mockResolvedValueOnce({ status: 200 } as never);
+    const campaignsService = new WhatsAppCampaignsService(
+      {} as never,
+      {} as never,
+      {} as never,
+      new MetaCloudApiService(),
+      {} as never,
+      cryptoService,
+      {} as never,
+      {} as never,
+    );
+    const webhooks = new WebhooksService(
+      {} as never,
+      configService,
+      cryptoService,
+      new MetaCloudApiService(),
+      {} as never,
+      {} as never,
+      {} as never,
+      campaignsService,
+      {} as never,
+      {} as never,
+    );
+
+    const payload = JSON.stringify({
+      Type: 'SubscriptionConfirmation',
+      SubscribeURL: 'https://sns.ap-southeast-2.amazonaws.com/?Action=ConfirmSubscription&Token=abc',
+    });
+
+    const result = await webhooks.ingestSesSnsWebhook(payload);
+    expect(result).toEqual({ status: 'subscription_confirmed' });
+    expect(getSpy).toHaveBeenCalledWith(
+      'https://sns.ap-southeast-2.amazonaws.com/?Action=ConfirmSubscription&Token=abc',
+      { timeout: 10000 },
+    );
+
+    await expect(webhooks.ingestSesSnsWebhook('')).rejects.toThrow(BadRequestException);
+    getSpy.mockRestore();
   });
 });
